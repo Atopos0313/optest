@@ -210,7 +210,7 @@ class FlagTrainWorkflowTest(unittest.TestCase):
 
         flaggems_vllm = self.build_matrix(
             "FlagGems-vllm",
-            vendors="Ascend,THead,Iluvatar",
+            vendors="Ascend,THead,Iluvatar,Hygon,MThreads",
         )
         flaggems_vllm_by_name = {
             backend["name"]: backend for backend in flaggems_vllm["include"]
@@ -224,8 +224,31 @@ class FlagTrainWorkflowTest(unittest.TestCase):
         )
         self.assertEqual(
             flaggems_vllm_by_name["PPU-ZW810E"]["container_image"],
-            "harbor.baai.ac.cn/flagos-runtime/flagos-runtime-thead-ppu2.2.1:2.3.0",
+            "harbor.baai.ac.cn/flaggems/vllm0.33.0-thead-ppu-zw810e-ppu2.2.1:20261207-0aaff339",
         )
+        self.assertEqual(
+            flaggems_vllm_by_name["BW1000"]["container_image"],
+            "harbor.baai.ac.cn/flaggems/vllm0.33.0-hygon-bw1000-dtk26.10:20261207-0aaff339",
+        )
+        self.assertEqual(
+            flaggems_vllm_by_name["MTT-S5000"]["container_image"],
+            "harbor.baai.ac.cn/flaggems/vllm0.32.0-mthreads-mtt-s5000-musa5.3.0:20261207-0aaff339",
+        )
+        for backend_name in ("PPU-ZW810E", "BW1000", "MTT-S5000"):
+            with self.subTest(backend=backend_name):
+                self.assertNotIn(
+                    {
+                        "PPU-ZW810E": "flagtree-ppu",
+                        "BW1000": "flagtree-hcu",
+                        "MTT-S5000": "flagtree-mthreads",
+                    }[backend_name],
+                    {
+                        dependency["package_name"]
+                        for dependency in self.upgrade_deps(
+                            flaggems_vllm_by_name[backend_name]
+                        )
+                    },
+                )
         self.assertEqual(
             flaggems_vllm_by_name["BI-V150"]["container_image"],
             "harbor.baai.ac.cn/flagos-test/vllm0.32.0-iluvatar-corex5.0.1:0.5.0-2.3.0-202612010856",
@@ -939,6 +962,8 @@ class FlagTrainWorkflowTest(unittest.TestCase):
             with self.subTest(script=script.name):
                 self.assertNotIn("${{", text)
                 self.assertEqual(script.suffix, ".sh")
+                if script.name == "mthreads.sh":
+                    self.assertNotIn("apache-tvm-ffi", text)
                 self.assertEqual(
                     subprocess.run(
                         ["bash", "-n", str(script)],
@@ -1023,9 +1048,7 @@ class FlagTrainWorkflowTest(unittest.TestCase):
             step["run"] for step in prepare_steps if step.get("id") == "build-matrix"
         )
 
-        # FlagGems-vllm enables backends across every vendor, including THead
-        # (PPU-ZW810E), which has no /data mount and therefore bases its durable
-        # output (and cache) under /home instead.
+        # FlagGems-vllm enables backends across every vendor, including THead.
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "github-output"
             environment = {
@@ -1056,11 +1079,11 @@ class FlagTrainWorkflowTest(unittest.TestCase):
             matrix = json.loads(matrix_line.removeprefix("matrix_container="))
 
         self.assertTrue(matrix["include"])
-        saw_data_backend = False
-        saw_home_backend = False
+        saw_ppu_backend = False
         for backend in matrix["include"]:
             vendor_key = backend["vendor"].lower()
             cache_base = backend["output_base_dir"].rstrip("/")
+            self.assertEqual(cache_base, "/data/github-outputs")
             # test_env is serialized to a JSON string in the matrix payload.
             test_env = json.loads(backend["test_env"])
             self.assertEqual(
@@ -1073,14 +1096,9 @@ class FlagTrainWorkflowTest(unittest.TestCase):
             )
             self.assertEqual(test_env["UV_LINK_MODE"], "copy")
             if backend["name"] == "PPU-ZW810E":
-                saw_home_backend = True
-                self.assertTrue(test_env["UV_CACHE_DIR"].startswith("/home/"))
-            if cache_base.startswith("/data/"):
-                saw_data_backend = True
+                saw_ppu_backend = True
 
-        # Cover both the common /data path and the THead /home fallback.
-        self.assertTrue(saw_data_backend)
-        self.assertTrue(saw_home_backend)
+        self.assertTrue(saw_ppu_backend)
 
     def test_matrix_cache_env_preserves_existing_vendor_variables(self):
         prepare_steps = self.workflow["jobs"]["prepare"]["steps"]
