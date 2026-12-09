@@ -127,7 +127,19 @@ class FlagTrainWorkflowTest(unittest.TestCase):
                 "S60",
             },
         )
-        self.assertNotIn("deps", config)
+        self.assertEqual(
+            config["deps"]["BW1000"]["flagtree-hcu"],
+            {
+                "display_name": "FlagTree",
+                "priority": 100,
+                "version": "0.7.1.dev20261125",
+                "index_url": (
+                    "https://resource.flagos.net/repository/flagos-pypi-daily/simple"
+                ),
+                "no_deps": True,
+                "target": "/opt/flagtree",
+            },
+        )
 
         workflow_text = (ROOT / ".github/workflows/ops-test.yaml").read_text(
             encoding="utf-8"
@@ -242,12 +254,11 @@ class FlagTrainWorkflowTest(unittest.TestCase):
             flaggems_vllm_by_name["S60"]["container_image"],
             "harbor.baai.ac.cn/flaggems/vllm0.32.0-enflame-s60-tops1.9.29:20261208-78d2071b",
         )
-        for backend_name in ("PPU-ZW810E", "BW1000", "MTT-S5000"):
+        for backend_name in ("PPU-ZW810E", "MTT-S5000"):
             with self.subTest(backend=backend_name):
                 self.assertNotIn(
                     {
                         "PPU-ZW810E": "flagtree-ppu",
-                        "BW1000": "flagtree-hcu",
                         "MTT-S5000": "flagtree-mthreads",
                     }[backend_name],
                     {
@@ -257,6 +268,12 @@ class FlagTrainWorkflowTest(unittest.TestCase):
                         )
                     },
                 )
+        self.assertEqual(
+            self.upgrade_dep(flaggems_vllm_by_name["BW1000"], "flagtree-hcu-dtk2610")[
+                "version"
+            ],
+            "0.7.1.dev20261208",
+        )
         self.assertEqual(
             flaggems_vllm_by_name["BI-V150"]["container_image"],
             "harbor.baai.ac.cn/flagos-test/vllm0.32.0-iluvatar-corex5.0.1:0.5.0-2.3.0-202612010856",
@@ -316,8 +333,8 @@ class FlagTrainWorkflowTest(unittest.TestCase):
             ),
             "C550": ("flagtree-metax", "0.7.1.dev20261125", daily_index),
             "BW1000": (
-                "flagtree-hcu",
-                "0.7.1.dev20261125",
+                "flagtree-hcu-dtk2610",
+                "0.7.1.dev20261208",
                 daily_index,
             ),
             "MTT-S5000": (
@@ -364,7 +381,7 @@ class FlagTrainWorkflowTest(unittest.TestCase):
         backend_dir = ROOT / ".github/configs/backends"
         expected = {
             "H800": "harbor.baai.ac.cn/flagos-dev/vllm-plugin-fl:v0.32.0-cuda-dev",
-            "BW1000": "harbor.baai.ac.cn/flagos-app/vllm0.24.0-hygon-dtk26.04:2.3.0-0.3.0",
+            "BW1000": "harbor.baai.ac.cn/flagos-runtime/flagos-runtime-hygon-dtk26.10:2.3.0",
             "W7900D": "harbor.baai.ac.cn/flagos-app/vllm0.32.0-amd-rocm7.2.4:2.3.0-0.5.0.dev0_g814b6d3.d20261117",
             "PPU-ZW810E": "harbor.baai.ac.cn/flagos-app/vllm0.32.0-thead-ppu2.1.0:2.3.0-0.5.0.dev0_g814b6d3.d20261117",
             "BI-V150": "harbor.baai.ac.cn/flagos-app/vllm0.32.0-iluvatar-corex5.0.1:2.3.0-0.5.0.dev0_g814b6d3.d20261117",
@@ -392,7 +409,27 @@ class FlagTrainWorkflowTest(unittest.TestCase):
             "0.7.2a1+ascend3.5",
         )
         self.assertEqual(
-            self.upgrade_dep(selected_by_name["BW1000"], "flagtree-hcu")["version"],
+            self.upgrade_dep(selected_by_name["BW1000"], "flagtree-hcu-dtk2610")[
+                "version"
+            ],
+            "0.7.1.dev20261208",
+        )
+
+        flagtrain = self.build_matrix("FlagTrain", vendors="Hygon")
+        flagtrain_bw1000 = flagtrain["include"][0]
+        self.assertEqual(
+            flagtrain_bw1000["container_image"],
+            "harbor.baai.ac.cn/flaggems/megatron_rl0.18.2-hygon-bw1000-dtk26.04:20261208-78d2071b",
+        )
+        self.assertEqual(
+            self.upgrade_dep(flagtrain_bw1000, "flagtree-hcu")["version"],
+            "0.7.1.dev20261125",
+        )
+
+        flaggems_sglang = self.build_matrix("FlagGems-sglang", vendors="Hygon")
+        flaggems_sglang_bw1000 = flaggems_sglang["include"][0]
+        self.assertEqual(
+            self.upgrade_dep(flaggems_sglang_bw1000, "flagtree-hcu")["version"],
             "0.7.1.dev20261125",
         )
 
