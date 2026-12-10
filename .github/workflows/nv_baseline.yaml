@@ -583,6 +583,20 @@ jobs:
         shell: bash --login -o pipefail {0}
         run: |
           set -e
+          if [[ "${TARGET_REPO##*/}" == "FlagAttention" ]]; then
+            compiler_dir=$(mktemp -d "${RUNNER_TEMP}/flagtree-XXXXXX")
+            uv pip install --python "$(command -v python3)" --no-deps \
+              --index-url https://resource.flagos.net/repository/flagos-pypi-daily/simple \
+              --target "${compiler_dir}" 'flagtree-nvidia==0.7.1.dev20261125'
+            export PYTHONPATH="${compiler_dir}${PYTHONPATH:+:${PYTHONPATH}}"
+            python3 - <<'PY'
+          from importlib.metadata import version
+          import triton
+          from triton._C import libtriton
+
+          print("FlagTree:", version("flagtree-nvidia"), triton.__file__, libtriton.__file__)
+          PY
+          fi
           OPS_DIR="${GITHUB_WORKSPACE}/target/baseline"
           # The committed baseline this refresh compares against. Incremental
           # mode re-collects only the operators absent from it or whose
