@@ -16,7 +16,7 @@ import-only and opt-in (see below).
 ```
 container/
   vllm/
-    metax-c550-maca3.10.1.11.Dockerfile       # vendor adapter: vllm_metax
+    metax-c550-maca3.10.1.11.Dockerfile       # vLLM 0.32 empty + vllm_metax 0.32
     hygon-bw1000-dtk26.10.Dockerfile          # vendor adapter: vllm-hcu (DAS)
     mthreads-mtt-s5000-musa5.3.0.Dockerfile   # vendor adapter: vllm_musa
     thead-ppu-zw810e-ppu2.2.1.Dockerfile      # FlagOS plugin-FL (upstream vllm + flaggems-vllm)
@@ -44,9 +44,9 @@ Every standalone Dockerfile begins with two greppable header lines before its
 `FROM`, then defaults its own base image:
 
 ```dockerfile
-# image-tag: vllm0.30.0-metax-c550-maca3.10.1.11
+# image-tag: vllm0.32.0-metax-c550-maca3.10.1.11
 # runner-backend: C550
-ARG BASE_IMAGE=harbor.baai.ac.cn/flagos-runtime/flagos-runtime-metax-maca3.10.1.11:2.3.0
+ARG BASE_IMAGE=harbor.baai.ac.cn/flagos-base/flagos-base-metax-maca3.10.1.11:2.3.0
 FROM ${BASE_IMAGE}
 ```
 
@@ -115,8 +115,8 @@ commands and download sources.
 ## Import-only verify (opt-in)
 
 With `verify=true`, a single `docker run` imports what each family provides — no
-server, no fastapi. For example metax asserts `import vllm, vllm_metax, flagcx`
-and vLLM `0.30.0`; the FlagOS plugin-FL images assert `import torch, flag_gems,
+server, no fastapi. For example metax asserts the vLLM 0.32 empty wheel,
+`vllm_metax`, FlagTree, FlagGems, the torch-2.10 compiled extensions, and `flagcx`; the FlagOS plugin-FL images assert `import torch, flag_gems,
 vllm`; the hygon sglang/megatron images assert `import torch, sglang` and
 `import megatron.core`.
 
@@ -130,6 +130,17 @@ login shells. A non-login run without the mounts would fail to load those libs
 even though the image itself is correct.
 
 ## The vLLM image families
+
+The MetaX image installs `vllm==0.32.0+flagos` and the vendor
+`vllm-metax==0.32.0` with dependencies enabled. Its `--excludes` file protects
+the explicitly pinned torch-2.10/MetaX ABI wheels and the `/opt/flagtree`
+overlay, while allowing the plugin's pure-Python closure to resolve normally.
+The plugin metadata names a few 3.10.1.2 or torch-2.10 artifacts that are not
+published in the current public index; those known ABI-owned names are excluded
+and supplied by the image's published compatible wheel pins. The
+`torch-c-dlpack-ext` metadata requirement is excluded because its available
+wheel has no torch-2.10 binary. `torchcodec` is retained and the image installs
+the system `ffmpeg` runtime required when `torchcodec` is imported.
 
 The MThreads vLLM image keeps TVM FFI compatible with the runtime's NumPy 1.26
 ABI by excluding `ml-dtypes` from every dependency-resolving install (so none of
@@ -364,14 +375,14 @@ images re-pin `flag-gems`. See `AGENTS.md` ("FlagGems overlay").
 `harbor.baai.ac.cn/flaggems/<image-tag>:<YYYYMMDD>-<sha8>`
 
 Example:
-`harbor.baai.ac.cn/flaggems/vllm0.30.0-metax-c550-maca3.10.1.11:20261210-0045980e`
+`harbor.baai.ac.cn/flaggems/vllm0.32.0-metax-c550-maca3.10.1.11:<YYYYMMDD>-<sha8>`
 
 After publishing a new image, point the relevant backend YAML's
 `container_image` at it:
 
 ```yaml
 # .github/configs/backends/C550.yaml
-container_image: harbor.baai.ac.cn/flaggems/vllm0.30.0-metax-c550-maca3.10.1.11:20261210-0045980e
+container_image: harbor.baai.ac.cn/flaggems/vllm0.32.0-metax-c550-maca3.10.1.11:<YYYYMMDD>-<sha8>
 ```
 
 For repos that override per-backend images in `repos.yaml`
@@ -408,8 +419,11 @@ python container/scripts/image_manifest.py render \
 
 ## Status
 
-- **metax** vLLM (0.30.0) mirrors the validated optest recipe — highest
-  confidence. **nvidia** and **thead** follow their `vllm-plugin-FL` references.
+- **metax** vLLM 0.32 is built directly from the Python-free C550 base and
+  installs the complete torch-2.10 vendor ABI stack. The vendor metadata names
+  3.10.1.2 wheels; the public index currently exposes the matching cp312
+  wheels on its 3.10.3.3 line, so the C550 import verify is required before
+  publishing. **nvidia** and **thead** follow their `vllm-plugin-FL` references.
 - **hygon sglang** (`sglang 0.5.18+flagos` + `sgl-kernel-shim 0.5.18`, FlagOS
   wheels on the `flagos-runtime-hygon-dtk26.04` cp310 base) builds, passes the
   ops-test-faithful import verify, and is published to Harbor.
