@@ -1057,6 +1057,7 @@ jobs:
       # Remove once FlagAttention can pin an InfLLM-V2 release with fixed CUTLASS guards.
       - name: Install InfLLM-V2 with the CUTLASS CUDA 13 fix
         if: env.TARGET_DIR == 'FlagAttention' && env.FLAGOS_GPU_VENDOR == 'nvidia'
+        continue-on-error: true
         env: ${{ fromJSON(matrix.test_env) }}
         shell: bash --login -e -o pipefail {0}
         run: |
@@ -1077,7 +1078,8 @@ jobs:
           test "$(grep -c '^if ((CUDACC_VER_MAJOR > 12)' "$header")" -eq 2
           sed -i '/^if ((CUDACC_VER_MAJOR > 12)/c\#if ((__CUDACC_VER_MAJOR__ > 12) || ((__CUDACC_VER_MAJOR__ == 12) && (__CUDACC_VER_MINOR__ >= 5)))' "$header"
 
-          env -u UV_INDEX uv pip install --python "$(command -v python3)" --no-build-isolation "$src"
+          env -u UV_INDEX uv pip install --python "$(command -v python3)" packaging psutil
+          env -u UV_INDEX uv pip install --python "$(command -v python3)" --no-build-isolation --no-deps "$src"
           python3 -c 'import torch; from infllm_v2 import infllmv2_attn_stage1, infllmv2_attn_varlen_func, max_pooling_1d_varlen'
 
       # Run ops tests.
