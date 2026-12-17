@@ -1054,6 +1054,32 @@ jobs:
           )
           print_cache_debug "target install: after"
 
+      # Remove once FlagAttention can pin an InfLLM-V2 release with fixed CUTLASS guards.
+      - name: Install InfLLM-V2 with the CUTLASS CUDA 13 fix
+        if: env.TARGET_DIR == 'FlagAttention' && env.FLAGOS_GPU_VENDOR == 'nvidia'
+        env: ${{ fromJSON(matrix.test_env) }}
+        shell: bash --login -e -o pipefail {0}
+        run: |
+          if [[ ! ",${TEST_OPS//[[:space:]]/}," =~ ,(all|infllmv2_attention), ||
+                ",${TEST_EXCLUDE_OPS//[[:space:]]/}," == *,infllmv2_attention,* ]]; then
+            exit 0
+          fi
+
+          src=$(mktemp -d)
+          trap 'rm -rf -- "$src"' EXIT
+          git init -q "$src"
+          git -C "$src" fetch --depth=1 https://github.com/OpenBMB/infllmv2_cuda_impl.git 93cf2ec28e5a7acebe3f0bb7329b6c73a1be91f6
+          git -C "$src" checkout -q --detach FETCH_HEAD
+          git -C "$src" submodule update --init --depth=1 csrc/cutlass
+
+          # Backport zhangyan-didu/cutlass@e8beb15 to the pinned submodule (424c5a0).
+          header="$src/csrc/cutlass/include/cutlass/cuda_host_adapter.hpp"
+          test "$(grep -c '^if ((CUDACC_VER_MAJOR > 12)' "$header")" -eq 2
+          sed -i '/^if ((CUDACC_VER_MAJOR > 12)/c\#if ((__CUDACC_VER_MAJOR__ > 12) || ((__CUDACC_VER_MAJOR__ == 12) && (__CUDACC_VER_MINOR__ >= 5)))' "$header"
+
+          env -u UV_INDEX uv pip install --python "$(command -v python3)" --no-build-isolation "$src"
+          python3 -c 'import torch; from infllm_v2 import infllmv2_attn_stage1, infllmv2_attn_varlen_func, max_pooling_1d_varlen'
+
       # Run ops tests.
       # OPS is provided by the prepare job: "all" (scheduled runs or an empty
       # "ops" input) runs every operator stage via --stages all; otherwise it
